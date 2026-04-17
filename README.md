@@ -74,17 +74,6 @@ Add the generator form to any WordPress page using:
 6. Add your Chad Image API key.
 7. Add the shortcode to any page.
 
-## Project Structure
-
-chad-image-generator/
-├── assets/
-│   ├── css/
-│   │   └── chad-image-generator.css
-│   └── js/
-│       └── chad-image-generator.js
-├── chad-image-generator.php
-├── README.md
-└── LICENSE
 
 ## API Key Security
 
