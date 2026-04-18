@@ -5,6 +5,8 @@ document.addEventListener('DOMContentLoaded', function () {
     const aspectRatioInput = document.getElementById('chad-image-aspect-ratio');
     const sizePresetInput = document.getElementById('chad-image-size-preset');
     const imageInput = document.getElementById('chad-image-files');
+    const uploadWrap = document.getElementById('chad-image-upload-wrap');
+    const previewBox = document.getElementById('chad-image-preview');
     const statusBox = document.getElementById('chad-image-status');
     const resultBox = document.getElementById('chad-image-result');
 
@@ -12,70 +14,255 @@ document.addEventListener('DOMContentLoaded', function () {
         return;
     }
 
-    submitButton.addEventListener('click', async function () {
-        const prompt = promptInput.value.trim();
+    const modelsWithImages = Array.isArray(chadImageConfig.modelsWithImages)
+        ? chadImageConfig.modelsWithImages
+        : [];
 
-        if (!prompt) {
-            statusBox.textContent = 'Введите prompt.';
-            return;
-        }
+    const maxFiles = Number(chadImageConfig.maxFiles || 5);
+    const maxFileSize = Number(chadImageConfig.maxFileSize || 10 * 1024 * 1024);
 
-        if (prompt.length > 1000) {
-            statusBox.textContent = 'Prompt должен быть не длиннее 1000 символов.';
-            return;
-        }
+    let selectedFiles = [];
 
-        if (imageInput.files.length > 5) {
-            statusBox.textContent = 'Можно прикрепить максимум 5 фото.';
-            return;
-        }
+    init();
 
-        submitButton.disabled = true;
-        statusBox.textContent = 'Отправляю запрос...';
-        resultBox.innerHTML = '';
+    function init() {
+        updateUploadVisibility();
+        updateFieldVisibility();
+        renderPreview();
 
-        const formData = new FormData();
+        modelInput.addEventListener('change', function () {
+            const modelSupportsImages = supportsImages(modelInput.value);
 
-        formData.append('action', 'chad_image_generate');
-        formData.append('nonce', chadImageConfig.nonce);
-        formData.append('model', modelInput.value);
-        formData.append('prompt', prompt);
-        formData.append('aspect_ratio', aspectRatioInput.value);
-        formData.append('size_preset', sizePresetInput.value);
+            if (!modelSupportsImages && selectedFiles.length > 0) {
+                selectedFiles = [];
+                syncInputFiles();
+                renderPreview();
+            }
 
-        for (let i = 0; i < imageInput.files.length; i++) {
-            formData.append('images[]', imageInput.files[i]);
-        }
+            updateUploadVisibility();
+            updateFieldVisibility();
+            statusBox.textContent = '';
+        });
 
-        try {
-            const response = await fetch(chadImageConfig.ajaxUrl, {
-                method: 'POST',
-                body: formData
-            });
+        imageInput.addEventListener('change', function (event) {
+            handleFilesAdded(event.target.files);
+        });
 
-            const json = await response.json();
+        submitButton.addEventListener('click', async function () {
+            const prompt = promptInput.value.trim();
 
-            if (!json.success) {
-                statusBox.textContent = 'Ошибка: ' + (json.data?.message || 'unknown error');
-
-                if (json.data?.raw) {
-                    resultBox.innerHTML = '<pre>' + escapeHtml(JSON.stringify(json.data.raw, null, 2)) + '</pre>';
-                }
-
-                submitButton.disabled = false;
+            if (!prompt) {
+                statusBox.textContent = 'Введите prompt.';
                 return;
             }
 
-            const contentId = json.data.content_id;
+            if (prompt.length > 1000) {
+                statusBox.textContent = 'Prompt должен быть не длиннее 1000 символов.';
+                return;
+            }
 
-            statusBox.textContent = 'Генерация запущена. Жду результат...';
-            pollChadStatus(contentId);
+            if (!supportsImages(modelInput.value) && selectedFiles.length > 0) {
+                statusBox.textContent = 'У выбранной модели нет поддержки загруженных фото.';
+                return;
+            }
 
-        } catch (error) {
-            statusBox.textContent = 'Ошибка запроса: ' + error.message;
-            submitButton.disabled = false;
+            submitButton.disabled = true;
+            statusBox.textContent = 'Отправляю запрос...';
+            resultBox.innerHTML = '';
+
+            const formData = new FormData();
+            formData.append('action', 'chad_image_generate');
+            formData.append('nonce', chadImageConfig.nonce);
+            formData.append('model', modelInput.value);
+            formData.append('prompt', prompt);
+            formData.append('aspect_ratio', aspectRatioInput.value);
+            formData.append('size_preset', sizePresetInput.value);
+
+            if (supportsImages(modelInput.value)) {
+                selectedFiles.forEach(function (file) {
+                    formData.append('images[]', file);
+                });
+            }
+
+            try {
+                const response = await fetch(chadImageConfig.ajaxUrl, {
+                    method: 'POST',
+                    body: formData
+                });
+
+                const json = await response.json();
+
+                if (!json.success) {
+                    statusBox.textContent = 'Ошибка: ' + (json.data?.message || 'unknown error');
+
+                    if (json.data?.raw) {
+                        resultBox.innerHTML = '<pre>' + escapeHtml(JSON.stringify(json.data.raw, null, 2)) + '</pre>';
+                    }
+
+                    submitButton.disabled = false;
+                    return;
+                }
+
+                const contentId = json.data.content_id;
+
+                statusBox.textContent = 'Генерация запущена. Жду результат...';
+                pollChadStatus(contentId);
+
+            } catch (error) {
+                statusBox.textContent = 'Ошибка запроса: ' + error.message;
+                submitButton.disabled = false;
+            }
+        });
+    }
+
+    function supportsImages(model) {
+        return modelsWithImages.includes(model);
+    }
+
+    function updateUploadVisibility() {
+        const visible = supportsImages(modelInput.value);
+
+        if (uploadWrap) {
+            uploadWrap.style.display = visible ? '' : 'none';
         }
-    });
+    }
+
+    function updateFieldVisibility() {
+        const model = modelInput.value;
+
+        const showSizePreset = model === 'seedream-4';
+        const sizePresetLabel = findLabelFor('chad-image-size-preset');
+
+        if (sizePresetInput) {
+            sizePresetInput.style.display = showSizePreset ? '' : 'none';
+            if (!showSizePreset) {
+                sizePresetInput.value = '';
+            }
+        }
+
+        if (sizePresetLabel) {
+            sizePresetLabel.style.display = showSizePreset ? '' : 'none';
+        }
+    }
+
+    function findLabelFor(id) {
+        return document.querySelector(`label[for="${id}"]`);
+    }
+
+    function handleFilesAdded(fileList) {
+        if (!supportsImages(modelInput.value)) {
+            selectedFiles = [];
+            syncInputFiles();
+            renderPreview();
+            statusBox.textContent = 'У выбранной модели нет поддержки загруженных фото.';
+            return;
+        }
+
+        const newFiles = Array.from(fileList || []);
+        if (newFiles.length === 0) {
+            return;
+        }
+
+        for (const file of newFiles) {
+            if (!isValidImageType(file)) {
+                statusBox.textContent = 'Допустимы только JPG, PNG и WEBP.';
+                imageInput.value = '';
+                return;
+            }
+
+            if (file.size > maxFileSize) {
+                const maxMb = Math.round(maxFileSize / 1024 / 1024);
+                statusBox.textContent = `Каждое фото должно быть меньше ${maxMb} MB.`;
+                imageInput.value = '';
+                return;
+            }
+        }
+
+        selectedFiles = selectedFiles.concat(newFiles).slice(0, maxFiles);
+
+        if (selectedFiles.length >= maxFiles && newFiles.length > 0) {
+            statusBox.textContent = `Можно прикрепить максимум ${maxFiles} фото.`;
+        } else {
+            statusBox.textContent = '';
+        }
+
+        syncInputFiles();
+        renderPreview();
+        imageInput.value = '';
+    }
+
+    function removeFile(index) {
+        selectedFiles = selectedFiles.filter(function (_, i) {
+            return i !== index;
+        });
+
+        syncInputFiles();
+        renderPreview();
+    }
+
+    function syncInputFiles() {
+        const dt = new DataTransfer();
+
+        selectedFiles.forEach(function (file) {
+            dt.items.add(file);
+        });
+
+        imageInput.files = dt.files;
+    }
+
+    function renderPreview() {
+        if (!previewBox) {
+            return;
+        }
+
+        if (selectedFiles.length === 0) {
+            previewBox.innerHTML = '';
+            return;
+        }
+
+        previewBox.innerHTML = '';
+
+        selectedFiles.forEach(function (file, index) {
+            const item = document.createElement('div');
+            item.className = 'chad-image-preview-item';
+
+            const image = document.createElement('img');
+            image.alt = file.name;
+
+            const meta = document.createElement('div');
+            meta.className = 'chad-image-preview-meta';
+
+            const name = document.createElement('div');
+            name.className = 'chad-image-preview-name';
+            name.textContent = file.name;
+
+            const size = document.createElement('div');
+            size.className = 'chad-image-preview-size';
+            size.textContent = formatBytes(file.size);
+
+            const removeButton = document.createElement('button');
+            removeButton.type = 'button';
+            removeButton.className = 'chad-image-preview-remove';
+            removeButton.textContent = 'Открепить';
+            removeButton.addEventListener('click', function () {
+                removeFile(index);
+            });
+
+            meta.appendChild(name);
+            meta.appendChild(size);
+            meta.appendChild(removeButton);
+
+            item.appendChild(image);
+            item.appendChild(meta);
+            previewBox.appendChild(item);
+
+            const reader = new FileReader();
+            reader.onload = function (e) {
+                image.src = e.target.result;
+            };
+            reader.readAsDataURL(file);
+        });
+    }
 
     async function pollChadStatus(contentId) {
         let attempts = 0;
@@ -169,6 +356,22 @@ document.addEventListener('DOMContentLoaded', function () {
                 </div>
             `;
         }).join('');
+    }
+
+    function isValidImageType(file) {
+        return ['image/jpeg', 'image/png', 'image/webp'].includes(file.type);
+    }
+
+    function formatBytes(bytes) {
+        if (bytes < 1024) {
+            return bytes + ' B';
+        }
+
+        if (bytes < 1024 * 1024) {
+            return (bytes / 1024).toFixed(1) + ' KB';
+        }
+
+        return (bytes / 1024 / 1024).toFixed(2) + ' MB';
     }
 
     function escapeHtml(value) {

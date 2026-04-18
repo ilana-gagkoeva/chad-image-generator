@@ -2,8 +2,8 @@
 /*
 Plugin Name: Chad Image Generator
 Description: WordPress integration with Chad Image API. Uses temporary image URLs without saving uploaded files to Media Library.
-Version: 0.4.0
-Author: Ilana Gagkoeva
+Version: 0.7.0
+Author: Your Name
 */
 
 if (!defined('ABSPATH')) {
@@ -14,7 +14,9 @@ define('CHAD_IMAGE_API_BASE_URL', 'https://ask.chadgpt.ru/api/public');
 define('CHAD_IMAGE_TEMP_DIR_NAME', 'chad-temp');
 define('CHAD_IMAGE_MAX_FILE_SIZE', 10 * 1024 * 1024); // 10 MB
 
-
+/**
+ * Admin settings
+ */
 add_action('admin_menu', function () {
     add_options_page(
         'Chad Image Generator',
@@ -63,30 +65,40 @@ function chad_image_render_settings_page() {
     <?php
 }
 
-
+/**
+ * Frontend assets
+ */
 add_action('wp_enqueue_scripts', function () {
     wp_enqueue_style(
         'chad-image-generator-css',
         plugin_dir_url(__FILE__) . 'assets/css/chad-image-generator.css',
         [],
-        '0.4.0'
+        '0.7.0'
     );
 
     wp_enqueue_script(
         'chad-image-generator-js',
         plugin_dir_url(__FILE__) . 'assets/js/chad-image-generator.js',
         [],
-        '0.4.0',
+        '0.7.0',
         true
     );
 
     wp_localize_script('chad-image-generator-js', 'chadImageConfig', [
         'ajaxUrl' => admin_url('admin-ajax.php'),
         'nonce'   => wp_create_nonce('chad_image_nonce'),
+        'modelsWithImages' => [
+            'gemini-2.5-flash-image',
+            'seedream-4',
+        ],
+        'maxFiles' => 5,
+        'maxFileSize' => CHAD_IMAGE_MAX_FILE_SIZE,
     ]);
 });
 
-
+/**
+ * Shortcode: [chad_image_generator]
+ */
 add_shortcode('chad_image_generator', function () {
     ob_start();
     ?>
@@ -95,34 +107,20 @@ add_shortcode('chad_image_generator', function () {
 
         <label for="chad-image-model">Модель</label>
         <select id="chad-image-model">
-            <option value="gemini-2.5-flash-image">Gemini 2.5 Flash Image / Nano Banana</option>
-            <option value="gemini-3-pro-image">Gemini 3 Pro Image / Nano Banana Pro</option>
+            <option value="gemini-2.5-flash-image">Nano Banana</option>
 
-            <option value="seededit-3">Seededit 3</option>
-            <option value="seedream-4">Seedream 4</option>
-
-            <option value="flux-kontext-pro">Flux Kontext Pro</option>
-            <option value="flux-kontext-max">Flux Kontext Max</option>
-            <option value="flux-kontext-multi">Flux Kontext Multi</option>
+            <option value="seedream-4">Seedream 4.5</option>
 
             <option value="imagen-4">Imagen 4</option>
             <option value="imagen-4-fast">Imagen 4 Fast</option>
             <option value="imagen-4-ultra">Imagen 4 Ultra</option>
 
-            <option value="flux-1-schnell">Flux 1 Schnell</option>
-            <option value="flux-1.1-pro">Flux 1.1 Pro</option>
-            <option value="flux-1.1-pro-ultra">Flux 1.1 Pro Ultra</option>
+            <option value="flux-1-schnell">Schnell</option>
 
-            <option value="mj-5.2">Midjourney 5.2</option>
-            <option value="mj-6">Midjourney 6</option>
-            <option value="mj-6.1">Midjourney 6.1</option>
-            <option value="mj-7">Midjourney 7</option>
+            <option value="mj-7">Mj-7</option>
 
-            <option value="gpt-img-low">GPT Image Low</option>
-            <option value="gpt-img-medium">GPT Image Medium</option>
-            <option value="gpt-img-high">GPT Image High</option>
-
-            <option value="recraft-v3-svg">Recraft V3 SVG</option>
+            <option value="gpt-img-low">GPT Image(l)</option>
+            <option value="gpt-img-medium">GPT Image(m)</option>
         </select>
 
         <label for="chad-image-prompt">Prompt</label>
@@ -153,20 +151,23 @@ add_shortcode('chad_image_generator', function () {
             <option value="4K">4K</option>
         </select>
 
-        <label for="chad-image-files">Фото, необязательно</label>
-        <input
-            type="file"
-            id="chad-image-files"
-            name="images[]"
-            accept="image/jpeg,image/png,image/webp"
-            multiple
-        >
+        <div id="chad-image-upload-wrap">
+            <label for="chad-image-files">Фото, необязательно</label>
+            <input
+                type="file"
+                id="chad-image-files"
+                name="images[]"
+                accept="image/jpeg,image/png,image/webp"
+                multiple
+            >
 
-        <p class="chad-image-help">
-            Можно прикрепить до 5 фото. Каждое фото максимум 10 MB.
-            Фото не сохраняются в медиабиблиотеку WordPress.
-            Они временно кладутся в отдельную папку и удаляются после генерации.
-        </p>
+            <div id="chad-image-preview"></div>
+
+            <p class="chad-image-help">
+                Можно прикрепить до 5 фото. Фото не сохраняются в медиабиблиотеку WordPress.
+                Они временно кладутся в отдельную папку и удаляются после генерации.
+            </p>
+        </div>
 
         <button type="button" id="chad-image-submit">
             Сгенерировать
@@ -179,7 +180,9 @@ add_shortcode('chad_image_generator', function () {
     return ob_get_clean();
 });
 
-
+/**
+ * AJAX: start generation
+ */
 add_action('wp_ajax_chad_image_generate', 'chad_image_generate');
 add_action('wp_ajax_nopriv_chad_image_generate', 'chad_image_generate');
 
@@ -218,29 +221,16 @@ function chad_image_generate() {
         'imagen-4-fast',
         'imagen-4-ultra',
 
-        'mj-5.2',
-        'mj-6',
-        'mj-6.1',
         'mj-7',
 
         'gemini-2.5-flash-image',
-        'gemini-3-pro-image',
 
         'flux-1-schnell',
-        'flux-1.1-pro',
-        'flux-1.1-pro-ultra',
-        'flux-kontext-pro',
-        'flux-kontext-max',
-        'flux-kontext-multi',
-
-        'recraft-v3-svg',
 
         'gpt-img-low',
         'gpt-img-medium',
-        'gpt-img-high',
 
         'seedream-4',
-        'seededit-3',
     ];
 
     if (!in_array($model, $allowed_models, true)) {
@@ -249,10 +239,21 @@ function chad_image_generate() {
         ], 400);
     }
 
+    $models_with_images = [
+        'gemini-2.5-flash-image',
+        'seedream-4',
+    ];
+
     $image_urls = [];
     $temp_file_paths = [];
 
     if (!empty($_FILES['images']['name'][0])) {
+        if (!in_array($model, $models_with_images, true)) {
+            wp_send_json_error([
+                'message' => 'This model does not support uploaded images.'
+            ], 400);
+        }
+
         if (count($_FILES['images']['name']) > 5) {
             wp_send_json_error([
                 'message' => 'You can upload up to 5 images.'
@@ -370,7 +371,9 @@ function chad_image_generate() {
     ]);
 }
 
-
+/**
+ * Build request body depending on model.
+ */
 function chad_image_build_api_body($api_key, $model, $prompt, $aspect_ratio, $size_preset, $image_urls) {
     $body = [
         'api_key' => $api_key,
@@ -384,33 +387,20 @@ function chad_image_build_api_body($api_key, $model, $prompt, $aspect_ratio, $si
     ];
 
     $midjourney_models = [
-        'mj-5.2',
-        'mj-6',
-        'mj-6.1',
         'mj-7',
     ];
 
     $gemini_models = [
         'gemini-2.5-flash-image',
-        'gemini-3-pro-image',
     ];
 
     $flux_basic_models = [
         'flux-1-schnell',
-        'flux-1.1-pro',
-        'flux-1.1-pro-ultra',
-    ];
-
-    $flux_kontext_models = [
-        'flux-kontext-pro',
-        'flux-kontext-max',
-        'flux-kontext-multi',
     ];
 
     $gpt_image_models = [
         'gpt-img-low',
         'gpt-img-medium',
-        'gpt-img-high',
     ];
 
     $allowed_aspect_ratios = [
@@ -432,7 +422,6 @@ function chad_image_build_api_body($api_key, $model, $prompt, $aspect_ratio, $si
         in_array($model, $imagen_models, true) ||
         in_array($model, $midjourney_models, true) ||
         in_array($model, $flux_basic_models, true) ||
-        in_array($model, $flux_kontext_models, true) ||
         in_array($model, $gpt_image_models, true) ||
         $model === 'seedream-4'
     ) {
@@ -443,7 +432,7 @@ function chad_image_build_api_body($api_key, $model, $prompt, $aspect_ratio, $si
         $body['images'] = 1;
     }
 
-    if (($model === 'gemini-3-pro-image' || $model === 'seedream-4') && $size_preset) {
+    if ($model === 'seedream-4' && $size_preset) {
         $allowed_size_presets = ['1K', '2K', '4K'];
 
         if (in_array($size_preset, $allowed_size_presets, true)) {
@@ -451,64 +440,39 @@ function chad_image_build_api_body($api_key, $model, $prompt, $aspect_ratio, $si
         }
     }
 
-  
     if (in_array($model, $gemini_models, true)) {
         if (!empty($image_urls)) {
             $body['image_urls'] = array_slice($image_urls, 0, 5);
         }
     }
 
-  
     if ($model === 'seedream-4') {
         if (!empty($image_urls)) {
             $body['image_urls'] = array_slice($image_urls, 0, 5);
         }
     }
 
-
-    if (in_array($model, $flux_kontext_models, true)) {
-        if (!empty($image_urls)) {
-            $body['image_url'] = $image_urls[0];
-        } else {
-            return new WP_Error(
-                'no_image_provided',
-                'This model requires one uploaded image.'
-            );
-        }
-    }
-
-
-    if ($model === 'seededit-3') {
-        if (!empty($image_urls)) {
-            $body['image_url'] = $image_urls[0];
-        } else {
-            return new WP_Error(
-                'no_image_provided',
-                'Seededit requires one uploaded image.'
-            );
-        }
-    }
-
-
     $text_only_models = array_merge(
         $imagen_models,
         $midjourney_models,
         $flux_basic_models,
-        $gpt_image_models,
-        ['recraft-v3-svg']
+        $gpt_image_models
     );
 
     if (in_array($model, $text_only_models, true) && !empty($image_urls)) {
         return new WP_Error(
             'model_does_not_support_uploaded_images_here',
-            'This model does not support uploaded images. Use Gemini, Seededit, Seedream, or Flux Kontext for image uploads.'
+            'This model does not support uploaded images. Use Nano Banana or Seedream.'
         );
     }
 
     return $body;
 }
 
-
+/**
+ * Save uploaded file to a temporary public folder.
+ * This does NOT create a WordPress Media Library attachment.
+ */
 function chad_image_save_temp_upload($file) {
     if (!isset($file['error']) || $file['error'] !== UPLOAD_ERR_OK) {
         return new WP_Error('upload_error', 'Upload failed.');
@@ -573,7 +537,9 @@ function chad_image_save_temp_upload($file) {
     ];
 }
 
-
+/**
+ * Add basic protection files to temp directory.
+ */
 function chad_image_protect_temp_directory($temp_dir) {
     $index_file = trailingslashit($temp_dir) . 'index.html';
 
@@ -588,7 +554,9 @@ function chad_image_protect_temp_directory($temp_dir) {
     }
 }
 
-
+/**
+ * Delete temporary uploaded files.
+ */
 function chad_image_delete_temp_files($paths) {
     if (!is_array($paths)) {
         return;
@@ -618,7 +586,9 @@ function chad_image_delete_temp_files($paths) {
     }
 }
 
-
+/**
+ * Cleanup old temporary files.
+ */
 function chad_image_cleanup_old_temp_files() {
     $upload_dir = wp_upload_dir();
     $temp_dir = trailingslashit($upload_dir['basedir']) . CHAD_IMAGE_TEMP_DIR_NAME;
@@ -652,7 +622,9 @@ function chad_image_cleanup_old_temp_files() {
     }
 }
 
-
+/**
+ * AJAX: check generation status
+ */
 add_action('wp_ajax_chad_image_check_status', 'chad_image_check_status');
 add_action('wp_ajax_nopriv_chad_image_check_status', 'chad_image_check_status');
 
