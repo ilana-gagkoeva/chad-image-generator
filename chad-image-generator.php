@@ -2,8 +2,8 @@
 /*
 Plugin Name: Chad Image Generator
 Description: WordPress integration with Chad Image API. Uses temporary image URLs without saving uploaded files to Media Library.
-Version: 0.7.0
-Author: Your Name
+Version: 1.0.0
+Author: Ilana Gagkoeva
 */
 
 if (!defined('ABSPATH')) {
@@ -14,9 +14,6 @@ define('CHAD_IMAGE_API_BASE_URL', 'https://ask.chadgpt.ru/api/public');
 define('CHAD_IMAGE_TEMP_DIR_NAME', 'chad-temp');
 define('CHAD_IMAGE_MAX_FILE_SIZE', 10 * 1024 * 1024); // 10 MB
 
-/**
- * Admin settings
- */
 add_action('admin_menu', function () {
     add_options_page(
         'Chad Image Generator',
@@ -65,9 +62,7 @@ function chad_image_render_settings_page() {
     <?php
 }
 
-/**
- * Frontend assets
- */
+
 add_action('wp_enqueue_scripts', function () {
     wp_enqueue_style(
         'chad-image-generator-css',
@@ -96,9 +91,7 @@ add_action('wp_enqueue_scripts', function () {
     ]);
 });
 
-/**
- * Shortcode: [chad_image_generator]
- */
+
 add_shortcode('chad_image_generator', function () {
     ob_start();
     ?>
@@ -180,9 +173,7 @@ add_shortcode('chad_image_generator', function () {
     return ob_get_clean();
 });
 
-/**
- * AJAX: start generation
- */
+
 add_action('wp_ajax_chad_image_generate', 'chad_image_generate');
 add_action('wp_ajax_nopriv_chad_image_generate', 'chad_image_generate');
 
@@ -371,9 +362,7 @@ function chad_image_generate() {
     ]);
 }
 
-/**
- * Build request body depending on model.
- */
+
 function chad_image_build_api_body($api_key, $model, $prompt, $aspect_ratio, $size_preset, $image_urls) {
     $body = [
         'api_key' => $api_key,
@@ -469,10 +458,7 @@ function chad_image_build_api_body($api_key, $model, $prompt, $aspect_ratio, $si
     return $body;
 }
 
-/**
- * Save uploaded file to a temporary public folder.
- * This does NOT create a WordPress Media Library attachment.
- */
+
 function chad_image_save_temp_upload($file) {
     if (!isset($file['error']) || $file['error'] !== UPLOAD_ERR_OK) {
         return new WP_Error('upload_error', 'Upload failed.');
@@ -537,9 +523,7 @@ function chad_image_save_temp_upload($file) {
     ];
 }
 
-/**
- * Add basic protection files to temp directory.
- */
+
 function chad_image_protect_temp_directory($temp_dir) {
     $index_file = trailingslashit($temp_dir) . 'index.html';
 
@@ -554,9 +538,7 @@ function chad_image_protect_temp_directory($temp_dir) {
     }
 }
 
-/**
- * Delete temporary uploaded files.
- */
+
 function chad_image_delete_temp_files($paths) {
     if (!is_array($paths)) {
         return;
@@ -586,9 +568,7 @@ function chad_image_delete_temp_files($paths) {
     }
 }
 
-/**
- * Cleanup old temporary files.
- */
+
 function chad_image_cleanup_old_temp_files() {
     $upload_dir = wp_upload_dir();
     $temp_dir = trailingslashit($upload_dir['basedir']) . CHAD_IMAGE_TEMP_DIR_NAME;
@@ -622,9 +602,7 @@ function chad_image_cleanup_old_temp_files() {
     }
 }
 
-/**
- * AJAX: check generation status
- */
+
 add_action('wp_ajax_chad_image_check_status', 'chad_image_check_status');
 add_action('wp_ajax_nopriv_chad_image_check_status', 'chad_image_check_status');
 
